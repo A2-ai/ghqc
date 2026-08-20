@@ -9,7 +9,7 @@ ghqc(
   port = NULL,
   config_dir = NULL,
   bind = NULL,
-  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE"),
+  log_level = Sys.getenv("GHQC_LOG_LEVEL", "DEBUG"),
   ipv4_only = lifecycle::deprecated()
 )
 }
@@ -27,13 +27,14 @@ random available port is selected automatically.}
 \code{NULL} (default), the server binds \code{"127.0.0.1"} (IPv4 loopback). IPv4 (\code{"0.0.0.0"}), IPv6 (\code{"::"}),
 and Bracketed IPv6 (\code{"[::1]"}) are accepted. Requires the ghqc CLI to be at least version 0.8.0.}
 
-\item{log_level}{Level \code{\link[=ghqc_log]{ghqc_log()}} shows by default for this server. The
-server itself always logs at full verbosity, so raising the level later
-never loses output.}
+\item{log_level}{Level \code{\link[=ghqc_log]{ghqc_log()}} shows by default for this server,
+defaulting to \code{DEBUG}. The server itself always logs at full verbosity, so
+lowering the level later never loses output.}
 
 \item{ipv4_only}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Deprecated in favour of
-\code{bind}. Only supported for ghqc cli \verb{< 0.8.0}, where it is the only way to
-set the bind address. \code{FALSE} is treated as unset.}
+\code{bind}, and only accepted for ghqc cli \verb{< 0.8.0}, where it is the only way
+to set the bind address; there \code{FALSE} emits no flag, leaving that binary's
+own default. On 0.8.0 and later any use of it errors, \code{FALSE} included.}
 }
 \value{
 Called for its side effect of starting the server and opening the

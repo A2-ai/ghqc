@@ -14,12 +14,13 @@
 #' @param bind Address for the server to listen on, as a single string. If
 #'   `NULL` (default), the server binds `"127.0.0.1"` (IPv4 loopback). IPv4 (`"0.0.0.0"`), IPv6 (`"::"`),
 #'   and Bracketed IPv6 (`"[::1]"`) are accepted. Requires the ghqc CLI to be at least version 0.8.0.
-#' @param log_level Level [ghqc_log()] shows by default for this server. The
-#'   server itself always logs at full verbosity, so raising the level later
-#'   never loses output.
+#' @param log_level Level [ghqc_log()] shows by default for this server,
+#'   defaulting to `DEBUG`. The server itself always logs at full verbosity, so
+#'   lowering the level later never loses output.
 #' @param ipv4_only `r lifecycle::badge("deprecated")` Deprecated in favour of
-#'   `bind`. Only supported for ghqc cli `< 0.8.0`, where it is the only way to
-#'   set the bind address. `FALSE` is treated as unset.
+#'   `bind`, and only accepted for ghqc cli `< 0.8.0`, where it is the only way
+#'   to set the bind address; there `FALSE` emits no flag, leaving that binary's
+#'   own default. On 0.8.0 and later any use of it errors, `FALSE` included.
 #' @return Called for its side effect of starting the server and opening the
 #'   browser. Returns `NULL` invisibly.
 #'
@@ -44,7 +45,7 @@ ghqc <- function(
   port = NULL,
   config_dir = NULL,
   bind = NULL,
-  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE"),
+  log_level = Sys.getenv("GHQC_LOG_LEVEL", "DEBUG"),
   ipv4_only = lifecycle::deprecated()
 ) {
   ghqc_stop()
@@ -187,6 +188,7 @@ ghqc <- function(
 
   # only `bind` present
   if (!is.null(bind)) {
+    .check_installed()
     if (!supports_bind) {
       cli::cli_abort(
         "Argument {.code bind} is not supported for ghqc cli < 0.8.0.\
