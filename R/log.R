@@ -3,13 +3,20 @@
 #' Blocks the R session and prints server log output as it arrives.
 #' Press Ctrl+C (or Escape in RStudio/Positron) to stop streaming.
 #'
-#' @param log_level Logging filter level
+#' @param log_level Logging filter level. Defaults to the level [ghqc()] was
+#'   started with, then `GHQC_LOG_LEVEL`, then `DEBUG`.
 #' @param interval Seconds to wait for output before checking again.
 #' @export
 ghqc_log <- function(
-  log_level = Sys.getenv("GHQC_LOG_LEVEL", "DEBUG"),
+  log_level = NULL,
   interval = 0.2
 ) {
+  if (is.null(log_level)) {
+    log_level <- .ghqc_env$log_level
+  }
+  if (is.null(log_level)) {
+    log_level <- Sys.getenv("GHQC_LOG_LEVEL", "DEBUG")
+  }
   filter <- .make_log_filter(log_level)
   proc <- .ghqc_env$proc
   log_file <- .ghqc_env$log_file

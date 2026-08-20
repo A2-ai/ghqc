@@ -1,3 +1,11 @@
+# ghqc 1.1.0
+
+- `ghqc()` gains a `bind` argument for the address the server listens on, defaulting to `"127.0.0.1"` (IPv4 loopback) and requiring ghqc cli >= 0.8.0. The previous default was a dual-stack wildcard bind, which broke port proxying in Posit Workbench; the loopback default works there without any argument.
+- `ipv4_only` is deprecated. It is accepted only on ghqc cli `< 0.8.0`, where it remains the only way to set the bind address; on 0.8.0 and later it errors and points at `bind`. `FALSE` is treated as unset, and supplying both arguments is an error.
+- `bind` takes `ipv4_only`'s old fourth position and `ipv4_only` moved last, so calls that passed it positionally now error. Pass it by name.
+- The server is now always launched at full verbosity and `ghqc_log()` filters for display, matching what the `log_level` documentation already claimed. Previously the level was applied when the log was *captured*, so a lower `log_level` permanently discarded output that `ghqc_log()` could never recover. `ghqc_log()` now defaults to the level `ghqc()` was started with, then `GHQC_LOG_LEVEL`, then `DEBUG`.
+- Fixed the server-start check probing `0.0.0.0` rather than the address actually bound, which could never detect a ready IPv6 listener.
+
 # ghqc 1.0.1
 
 - Improved messaging in start-up about process ending when R session ends

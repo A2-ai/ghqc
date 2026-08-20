@@ -8,8 +8,9 @@ ghqc(
   directory = here::here(),
   port = NULL,
   config_dir = NULL,
-  ipv4_only = FALSE,
-  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE")
+  bind = NULL,
+  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE"),
+  ipv4_only = lifecycle::deprecated()
 )
 }
 \arguments{
@@ -22,10 +23,17 @@ random available port is selected automatically.}
 \item{config_dir}{Path to the ghqc configuration directory. If \code{NULL}
 (default), ghqc uses its default configuration discovery logic.}
 
-\item{ipv4_only}{Force IPv4-only bind and loopback URL}
+\item{bind}{Address for the server to listen on, as a single string. If
+\code{NULL} (default), the server binds \code{"127.0.0.1"} (IPv4 loopback). IPv4 (\code{"0.0.0.0"}), IPv6 (\code{"::"}),
+and Bracketed IPv6 (\code{"[::1]"}) are accepted. Requires the ghqc CLI to be at least version 0.8.0.}
 
-\item{log_level}{Level of logging the server runs with. Recommended to leave as TRACE
-since \code{\link[=ghqc_log]{ghqc_log()}} will filter levels.}
+\item{log_level}{Level \code{\link[=ghqc_log]{ghqc_log()}} shows by default for this server. The
+server itself always logs at full verbosity, so raising the level later
+never loses output.}
+
+\item{ipv4_only}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Deprecated in favour of
+\code{bind}. Only supported for ghqc cli \verb{< 0.8.0}, where it is the only way to
+set the bind address. \code{FALSE} is treated as unset.}
 }
 \value{
 Called for its side effect of starting the server and opening the
@@ -39,7 +47,7 @@ the browser. Any previously running ghqc server is stopped first. Use
 }
 \examples{
 \dontrun{
-# Start with defaults (project root, random port)
+# Start with defaults (project root, random port, IPv4 loopback)
 ghqc()
 
 # Start on a specific port
@@ -47,6 +55,9 @@ ghqc(port = 8080)
 
 # Start for a subdirectory with a custom config location
 ghqc(directory = "analysis", config_dir = "~/.config/ghqc")
+
+# Listen on IPv6 loopback instead of the default 127.0.0.1
+ghqc(bind = "::1")
 }
 
 }

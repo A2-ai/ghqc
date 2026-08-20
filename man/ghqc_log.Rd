@@ -4,10 +4,11 @@
 \alias{ghqc_log}
 \title{Stream logs from the running ghqc server to the console}
 \usage{
-ghqc_log(log_level = Sys.getenv("GHQC_LOG_LEVEL", "DEBUG"), interval = 0.2)
+ghqc_log(log_level = NULL, interval = 0.2)
 }
 \arguments{
-\item{log_level}{Logging filter level}
+\item{log_level}{Logging filter level. Defaults to the level \code{\link[=ghqc]{ghqc()}} was
+started with, then \code{GHQC_LOG_LEVEL}, then \code{DEBUG}.}
 
 \item{interval}{Seconds to wait for output before checking again.}
 }

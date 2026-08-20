@@ -11,16 +11,21 @@
 #'   random available port is selected automatically.
 #' @param config_dir Path to the ghqc configuration directory. If `NULL`
 #'   (default), ghqc uses its default configuration discovery logic.
-#' @param ipv4_only Force IPv4-only bind and loopback URL
-#' @param log_level Level of logging the server runs with. Recommended to leave as TRACE
-#' since [ghqc_log()] will filter levels.
-#'
+#' @param bind Address for the server to listen on, as a single string. If
+#'   `NULL` (default), the server binds `"127.0.0.1"` (IPv4 loopback). IPv4 (`"0.0.0.0"`), IPv6 (`"::"`),
+#'   and Bracketed IPv6 (`"[::1]"`) are accepted. Requires the ghqc CLI to be at least version 0.8.0.
+#' @param log_level Level [ghqc_log()] shows by default for this server. The
+#'   server itself always logs at full verbosity, so raising the level later
+#'   never loses output.
+#' @param ipv4_only `r lifecycle::badge("deprecated")` Deprecated in favour of
+#'   `bind`. Only supported for ghqc cli `< 0.8.0`, where it is the only way to
+#'   set the bind address. `FALSE` is treated as unset.
 #' @return Called for its side effect of starting the server and opening the
 #'   browser. Returns `NULL` invisibly.
 #'
 #' @examples
 #' \dontrun{
-#' # Start with defaults (project root, random port)
+#' # Start with defaults (project root, random port, IPv4 loopback)
 #' ghqc()
 #'
 #' # Start on a specific port
@@ -28,6 +33,9 @@
 #'
 #' # Start for a subdirectory with a custom config location
 #' ghqc(directory = "analysis", config_dir = "~/.config/ghqc")
+#'
+#' # Listen on IPv6 loopback instead of the default 127.0.0.1
+#' ghqc(bind = "::1")
 #' }
 #'
 #' @export
@@ -35,10 +43,13 @@ ghqc <- function(
   directory = here::here(),
   port = NULL,
   config_dir = NULL,
-  ipv4_only = FALSE,
-  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE")
+  bind = NULL,
+  log_level = Sys.getenv("GHQC_LOG_LEVEL", "TRACE"),
+  ipv4_only = lifecycle::deprecated()
 ) {
   ghqc_stop()
+
+  log_level <- .validate_log_level(log_level)
 
   directory <- directory |> here::here() |> fs::path_abs() |> fs::path_expand()
 
@@ -58,7 +69,8 @@ ghqc <- function(
     "--no-open",
     "--port",
     port,
-    .verbosity_flag(log_level)
+    # always capture at max verbosity; `ghqc_log()` filters for display
+    .verbosity_flag("TRACE")
   )
 
   url_args <- c(
@@ -73,21 +85,16 @@ ghqc <- function(
     run_args <- c(run_args, "--config-dir", here::here(config_dir))
   }
 
-  if (!is.logical(ipv4_only)) {
-    cli::cli_abort("Argument {.code ipv4_only} must be logical")
-  }
+  bind_spec <- .resolve_bind(bind, ipv4_only)
+  run_args <- c(run_args, bind_spec$flags)
+  url_args <- c(url_args, bind_spec$flags)
 
-  if (ipv4_only) {
-    run_args <- c(run_args, "--ipv4-only")
-    url_args <- c(url_args, "--ipv4-only")
-  }
-
-  url <- glue::glue("http://localhost:{port}")
+  url <- glue::glue("http://{.url_host(bind_spec$addr)}:{port}")
   if (.check_min_version("0.3.1") && !.is_rstudio()) {
     res <- .run_ghqc(url_args)
     if (res$status != 0) {
       cli::cli_alert_warning(
-        "Failed to determine url. Defaulting to http://localhost:{port}"
+        "Failed to determine url. Defaulting to {url}"
       )
     } else {
       url <- res$stdout
@@ -103,7 +110,7 @@ ghqc <- function(
     supervise = TRUE
   )
 
-  if (!wait_for_server(port)) {
+  if (!wait_for_server(port, host = bind_spec$addr, log_file = log_file)) {
     err <- .read_log_chunk(log_file)
     if (nzchar(trimws(err))) {
       cli::cli_abort("ghqc server failed to start:\n{err}")
@@ -116,6 +123,7 @@ ghqc <- function(
   .ghqc_env$url <- url
   .ghqc_env$log_file <- log_file
   .ghqc_env$log_position <- 0L
+  .ghqc_env$log_level <- log_level
 
   cli::cli_alert_success(
     "ghqc server started successfully at {url}. Will stop when the R process ends"
@@ -128,19 +136,149 @@ ghqc <- function(
   }
 }
 
+# Resolve the `bind` argument and the deprecated `ipv4_only` argument.
+#
+# Returns:
+#   addr  - the address to reach the server on, wildcards mapped to loopback
+#   flags - CLI flags to append, chosen for the installed binary
+.resolve_bind <- function(bind, ipv4_only) {
+  supports_bind <- .check_min_version("0.8.0")
 
-wait_for_server <- function(port, timeout = 15) {
-  deadline <- Sys.time() + timeout
-  while (Sys.time() < deadline) {
-    ready <- tryCatch(
-      suppressWarnings({
-        con <- socketConnection("0.0.0.0", port, timeout = 0.5, open = "r+")
-        close(con)
-        TRUE
-      }),
-      error = function(e) FALSE
+  # both provided, always error
+  if (!is.null(bind) && lifecycle::is_present(ipv4_only)) {
+    cli::cli_abort(c(
+      "Arguments {.code bind} and {.code ipv4_only} cannot both be supplied.",
+      "i" = if (supports_bind) {
+        "{.code ipv4_only} is deprecated; supply {.code bind} on its own."
+      } else {
+        "{.code bind} needs ghqc cli >= 0.8.0; supply {.code ipv4_only} on its\
+        own, or upgrade with {.code ghqc::ghqc_install()}."
+      }
+    ))
+  }
+
+  # only `ipv4_only` present. Superseded by `bind` on 0.8.0 and later
+  if (lifecycle::is_present(ipv4_only)) {
+    if (supports_bind) {
+      cli::cli_abort(
+        "Argument {.code ipv4_only} is not supported for ghqc cli >= 0.8.0.\
+        Binding to {.val 127.0.0.1} is now the default behavior"
+      )
+    }
+    if (!is.logical(ipv4_only) || length(ipv4_only) != 1L || is.na(ipv4_only)) {
+      cli::cli_abort(
+        "Argument {.code ipv4_only} must be a single {.code TRUE} or {.code FALSE}"
+      )
+    }
+
+    lifecycle::deprecate_warn(
+      when = "1.1.0",
+      what = "ghqc(ipv4_only)",
+      with = "ghqc(bind)",
+      details = "`bind` supersedes `ipv4_only` in ghqc cli 0.8.0 and defaults\
+      to `127.0.0.1`. Upgrade with `ghqc::ghqc_install()` to use it."
     )
-    if (ready) {
+
+    return(list(
+      addr = "127.0.0.1",
+      flags = if (isTRUE(ipv4_only)) "--ipv4-only" else character()
+    ))
+  }
+
+  # only `bind` present
+  if (!is.null(bind)) {
+    if (!supports_bind) {
+      cli::cli_abort(
+        "Argument {.code bind} is not supported for ghqc cli < 0.8.0.\
+        Upgrade with {.code ghqc::ghqc_install()} to use it"
+      )
+    }
+
+    bind <- .validated_bind_input(bind)
+    return(list(
+      addr = .listen_addr(bind),
+      flags = c("--bind", bind)
+    ))
+  }
+
+  list(
+    addr = "127.0.0.1",
+    flags = character()
+  )
+}
+
+.validated_bind_input <- function(bind) {
+  if (
+    !is.character(bind) ||
+      length(bind) != 1L ||
+      is.na(bind) ||
+      !nzchar(trimws(bind))
+  ) {
+    cli::cli_abort(c(
+      "Argument {.code bind} must be a single address string, such as\
+      {.val 127.0.0.1} or {.val ::1}.",
+      "i" = "To use the deprecated {.code ipv4_only} flag, pass it by name."
+    ))
+  }
+  bind <- trimws(bind)
+
+  # one bracket without its partner is a typo
+  if (xor(startsWith(bind, "["), endsWith(bind, "]"))) {
+    cli::cli_abort(
+      "Argument {.code bind} has mismatched brackets: {.val {bind}}"
+    )
+  }
+
+  bind
+}
+
+# The address to actually reach a given bind address on. Wildcards are not
+# reachable as-is, so they map to the matching loopback address.
+.listen_addr <- function(addr) {
+  bare <- sub("^\\[(.*)\\]$", "\\1", addr)
+  switch(bare, "0.0.0.0" = "127.0.0.1", "::" = "::1", bare)
+}
+
+# Render a listen address as a URL host: IPv6 literals need brackets.
+.url_host <- function(addr) {
+  if (grepl(":", addr, fixed = TRUE)) paste0("[", addr, "]") else addr
+}
+
+# Wait until the server is accepting connections.
+#
+# R's socketConnection() is IPv4-only and cannot reach an IPv6 listener even at
+# `::1`, so for those we watch the log for the line the CLI writes once it is
+# listening.
+wait_for_server <- function(
+  port,
+  host = "127.0.0.1",
+  log_file = NULL,
+  timeout = 15
+) {
+  deadline <- Sys.time() + timeout
+  ipv6 <- grepl(":", host, fixed = TRUE)
+
+  while (Sys.time() < deadline) {
+    ready <- if (ipv6) {
+      !is.null(log_file) &&
+        file.exists(log_file) &&
+        any(grepl(
+          "running at",
+          readLines(log_file, warn = FALSE),
+          fixed = TRUE
+        ))
+    } else {
+      tryCatch(
+        suppressWarnings({
+          con <- socketConnection(host, port, timeout = 0.5, open = "r+")
+          close(con)
+          TRUE
+        }),
+        error = function(e) FALSE
+      )
+    }
+
+    if (isTRUE(ready)) {
       return(invisible(TRUE))
     }
     Sys.sleep(0.1)
